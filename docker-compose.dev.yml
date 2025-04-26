@@ -1,0 +1,114 @@
+version: '3.8'
+
+# Development version with file watching and development settings
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: ticketing-postgres-dev
+    restart: no
+    environment:
+      POSTGRES_DB: ticketing_system
+      POSTGRES_USER: ticketing_user
+      POSTGRES_PASSWORD: ticketing_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+      # Mount init scripts for development
+      - ./backend/src/main/resources/db/migration:/docker-entrypoint-initdb.d/
+    networks:
+      - ticketing-dev-network
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: ticketing-redis-dev
+    restart: no
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_dev_data:/data
+    networks:
+      - ticketing-dev-network
+
+  # Backend Development Container
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ticketing-backend-dev
+    restart: no
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ticketing_system
+      SPRING_DATASOURCE_USERNAME: ticketing_user
+      SPRING_DATASOURCE_PASSWORD: ticketing_password
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_SHOW_SQL: "true"
+      JWT_SECRET: mySecretKeyForTicketingSystemThatIsVeryLongAndSecure123456789
+      LOGGING_LEVEL_COM_TICKETING: DEBUG
+    ports:
+      - "8080:8080"
+      - "5005:5005"  # Debug port
+    volumes:
+      - ./backend/uploads:/app/uploads
+      - ./backend/logs:/app/logs
+      # Mount source code for hot reloading (if using Spring Boot DevTools)
+      - ./backend/src:/app/src
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - ticketing-dev-network
+
+  # Database Administration Tool
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: ticketing-pgadmin-dev
+    restart: no
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@ticketing.com
+      PGADMIN_DEFAULT_PASSWORD: admin123
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+    ports:
+      - "5050:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      - postgres
+    networks:
+      - ticketing-dev-network
+
+  # Redis Administration Tool
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: ticketing-redis-commander-dev
+    restart: no
+    environment:
+      REDIS_HOSTS: local:redis:6379
+      HTTP_USER: admin
+      HTTP_PASSWORD: admin123
+    ports:
+      - "8081:8081"
+    depends_on:
+      - redis
+    networks:
+      - ticketing-dev-network
+
+# Named volumes for development data
+volumes:
+  postgres_dev_data:
+    driver: local
+  redis_dev_data:
+    driver: local
+  pgadmin_data:
+    driver: local
+
+# Development network
+networks:
+  ticketing-dev-network:
+    driver: bridge
